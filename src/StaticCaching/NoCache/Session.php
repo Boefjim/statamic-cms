@@ -2,8 +2,10 @@
 
 namespace Statamic\StaticCaching\NoCache;
 
+use Exception;
 use Illuminate\Pagination\AbstractPaginator;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 use Statamic\Facades\Cascade;
 use Statamic\Facades\Data;
@@ -23,6 +25,8 @@ class Session
     protected $paginationUrl;
 
     protected $pendingRegions = [];
+
+    protected $unserializableRegions = [];
 
     private $regionCount = 0;
 
@@ -94,9 +98,7 @@ class Session
     {
         $region = new StringRegion($this, trim($contents), $context, $extension);
 
-        $this->pendingRegions[$region->key()] = $region;
-
-        $this->regions[] = $region->key();
+        $this->addPendingRegion($region);
 
         return $region;
     }
@@ -105,11 +107,17 @@ class Session
     {
         $region = new ViewRegion($this, $view, $context);
 
-        $this->pendingRegions[$region->key()] = $region;
-
-        $this->regions[] = $region->key();
+        $this->addPendingRegion($region);
 
         return $region;
+    }
+
+    /**
+     * Whether the regions can be written to the store, which a statically cached page needs.
+     */
+    public function isCacheable(): bool
+    {
+        return empty($this->unserializableRegions);
     }
 
     public function cascade()
@@ -129,11 +137,12 @@ class Session
         $this->regions = new Collection;
         $this->cascade = [];
         $this->pendingRegions = [];
+        $this->unserializableRegions = [];
     }
 
     public function write()
     {
-        if ($this->regions->isEmpty()) {
+        if ($this->regions->isEmpty() || ! $this->isCacheable()) {
             return;
         }
 
@@ -182,10 +191,32 @@ class Session
         StaticCache::cacheStore()->forever('nocache::region.'.$region->key(), serialize($region));
     }
 
+    protected function addPendingRegion(Region $region): void
+    {
+        try {
+            serialize($region);
+        } catch (Exception $e) {
+            // The context holds something that can't be serialized.
+            // The region can still be rendered, but not stored,
+            // so the page can't be cached.
+            $this->unserializableRegions[$region->key()] = true;
+
+            Log::debug("Static cache region [{$region->key()}] on [{$this->url}] can't be serialized, so the page won't be cached: {$e->getMessage()}");
+        }
+
+        $this->pendingRegions[$region->key()] = $region;
+
+        $this->regions[] = $region->key();
+    }
+
     protected function pendingRegion(string $key): ?Region
     {
         if (! $region = $this->pendingRegions[$key] ?? null) {
             return null;
+        }
+
+        if (isset($this->unserializableRegions[$key])) {
+            return $region;
         }
 
         // Hand back a copy that has been through serialization, exactly like one read
@@ -195,6 +226,10 @@ class Session
 
     protected function storePendingRegions(): void
     {
+        if (! $this->isCacheable()) {
+            return;
+        }
+
         collect($this->pendingRegions)->each(fn (Region $region) => $this->cacheRegion($region));
     }
 }

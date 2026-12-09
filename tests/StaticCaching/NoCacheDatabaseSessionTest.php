@@ -45,6 +45,19 @@ class NoCacheDatabaseSessionTest extends TestCase
     }
 
     #[Test]
+    public function it_doesnt_store_regions_if_a_region_cannot_be_serialized()
+    {
+        $session = new DatabaseSession('http://localhost/test');
+
+        $session->pushRegion('serializable', ['foo' => 'bar'], '.html');
+        $session->pushRegion('unserializable', ['callback' => fn () => 'baz'], '.html');
+
+        $session->write();
+
+        $this->assertSame(0, DatabaseRegion::count());
+    }
+
+    #[Test]
     public function it_reads_base64_encoded_regions()
     {
         $session = new DatabaseSession('http://localhost/test');

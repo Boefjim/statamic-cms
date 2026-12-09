@@ -232,6 +232,7 @@ class Cache
             || $response->headers->has('X-Statamic-Protected')
             || $response->headers->has('X-Statamic-Uncacheable')
             || $request->attributes->get('statamic.static_caching.uncacheable')
+            || ! $this->nocache->isCacheable()
         ) {
             return false;
         }

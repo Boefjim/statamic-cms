@@ -205,6 +205,28 @@ class HalfMeasureStaticCachingTest extends TestCase
             ->assertSee('1 2', false);
     }
 
+    #[Test]
+    #[DefineEnvironment('bladeViewPaths')]
+    public function it_doesnt_cache_a_page_with_a_nocache_region_that_cannot_be_serialized()
+    {
+        // The template defines a closure, which ends up in the context of the region.
+        $this->createPage('about', ['with' => ['template' => 'unserializable']]);
+
+        $this
+            ->get('/about')
+            ->assertOk()
+            ->assertSee('<p>page</p> <p>region</p>', false);
+
+        $this->assertEmpty(app(Cacher::class)->getUrls());
+
+        $response = $this
+            ->get('/about')
+            ->assertOk()
+            ->assertSee('<p>page</p> <p>region</p>', false);
+
+        $this->assertFalse($response->wasStaticallyCached());
+    }
+
     public function shareErrorsEnabled($app)
     {
         $app['config']->set('statamic.static_caching.share_errors', true);

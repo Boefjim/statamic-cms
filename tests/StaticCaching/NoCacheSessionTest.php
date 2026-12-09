@@ -311,6 +311,38 @@ class NoCacheSessionTest extends TestCase
     }
 
     #[Test]
+    public function it_gets_a_pending_region_that_cannot_be_serialized()
+    {
+        $session = new Session('http://localhost/test');
+
+        $region = $session->pushRegion('the contents', [
+            'foo' => 'bar',
+            'callback' => $callback = fn () => 'baz',
+        ], '.html');
+
+        $this->assertFalse($session->isCacheable());
+        $this->assertSame([
+            'foo' => 'bar',
+            'callback' => $callback,
+        ], $session->region($region->key())->context());
+    }
+
+    #[Test]
+    public function it_doesnt_write_the_session_if_a_region_cannot_be_serialized()
+    {
+        $session = new Session('http://localhost/test');
+
+        $serializable = $session->pushRegion('serializable', ['foo' => 'bar'], '.html');
+        $unserializable = $session->pushRegion('unserializable', ['callback' => fn () => 'baz'], '.html');
+
+        $session->write();
+
+        $this->assertNull(StaticCache::cacheStore()->get('nocache::region.'.$serializable->key()));
+        $this->assertNull(StaticCache::cacheStore()->get('nocache::region.'.$unserializable->key()));
+        $this->assertNull(StaticCache::cacheStore()->get('nocache::session.'.md5('http://localhost/test')));
+    }
+
+    #[Test]
     public function it_doesnt_write_session_if_a_nocache_tag_is_not_used()
     {
         $this->withStandardFakeViews();
